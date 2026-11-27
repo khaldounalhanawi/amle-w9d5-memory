@@ -310,6 +310,7 @@ def ticket_graph_builder(
 		return trace_node(action, name, tracer) if tracer is not None else action
 
 	builder = StateGraph(TicketState)
+
 	builder.add_node("look_up_customer", node("look_up_customer", look_up_customer_node))
 	builder.add_node("triage_ticket", node("triage_ticket", triage_ticket_node))
 	builder.add_node(
@@ -339,6 +340,7 @@ def ticket_graph_builder(
 		),
 		retry_policy=SEND_RETRY_POLICY,
 	)
+
 	builder.add_edge(START, "look_up_customer")
 	builder.add_edge("look_up_customer", "triage_ticket")
 	builder.add_edge("triage_ticket", "classify_query")
