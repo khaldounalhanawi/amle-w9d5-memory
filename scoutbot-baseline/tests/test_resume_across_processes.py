@@ -12,6 +12,7 @@ from langgraph.types import Command
 import numpy as np
 
 import scoutbot.graph as graph_module
+import scoutbot.nodes as nodes_module
 from scoutbot.graph import (
     build_ticket_graph, initial_state, sqlite_checkpointer, thread_config,
 )
@@ -55,7 +56,7 @@ def fake_kb():
     return kb
 
 
-graph_module._PROCESS_KB = fake_kb()
+nodes_module._PROCESS_KB = fake_kb()
 
 
 def echo_formulate(ticket_text, tried_queries=(), weak_passages=""):
@@ -64,7 +65,7 @@ def echo_formulate(ticket_text, tried_queries=(), weak_passages=""):
     return ticket_text
 
 
-graph_module.formulate_query = echo_formulate
+nodes_module.formulate_query = echo_formulate
 
 
 def route_iterative(ticket_text):
@@ -73,7 +74,7 @@ def route_iterative(ticket_text):
     return "iterative"
 
 
-graph_module.classify_query = route_iterative
+nodes_module.classify_query = route_iterative
 
 
 class FakeStream:

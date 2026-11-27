@@ -6,6 +6,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
 from scoutbot import graph as graph_module
+from scoutbot import nodes as nodes_module
 from scoutbot import notify
 from scoutbot.graph import (
 	TicketState,
@@ -97,18 +98,18 @@ ROUTE_NOTE_ITERATIVE = "routed to iterative retrieval"
 
 @pytest.fixture(autouse=True)
 def _fresh_ledger():
-	graph_module._PROCESS_LEDGER = None
-	graph_module._PROCESS_KB = _fake_kb()
-	_real_formulate = graph_module.formulate_query
-	graph_module.formulate_query = echo_formulate
-	_real_classify = graph_module.classify_query
-	graph_module.classify_query = route_iterative
+	nodes_module._PROCESS_LEDGER = None
+	nodes_module._PROCESS_KB = _fake_kb()
+	_real_formulate = nodes_module.formulate_query
+	nodes_module.formulate_query = echo_formulate
+	_real_classify = nodes_module.classify_query
+	nodes_module.classify_query = route_iterative
 	notify.reset_flaky_counter()
 	yield
-	graph_module._PROCESS_LEDGER = None
-	graph_module._PROCESS_KB = None
-	graph_module.formulate_query = _real_formulate
-	graph_module.classify_query = _real_classify
+	nodes_module._PROCESS_LEDGER = None
+	nodes_module._PROCESS_KB = None
+	nodes_module.formulate_query = _real_formulate
+	nodes_module.classify_query = _real_classify
 	notify.reset_flaky_counter()
 
 
