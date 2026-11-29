@@ -9,6 +9,20 @@ from scoutbot.memory import *
 
 # ---------- fixtures & helpers ------------ #
 
+# Every concrete backend shipped in scoutbot.memory. A new backend is picked up
+# automatically once it is imported in scoutbot/memory/__init__.py.
+BACKENDS = [
+	cls for cls in MemoryBackend.__subclasses__()
+	if cls.__module__.startswith('scoutbot.memory')
+]
+
+
+@pytest.fixture(params= BACKENDS, ids= lambda cls: cls.__name__)
+def backend_cls(request):
+	''' Runs each test that uses it once per backend '''
+	return request.param
+
+
 @pytest.fixture(scope='module')
 def embedder():
 	''' Real embedding model, loaded once per test module (it is slow to load) '''
@@ -39,8 +53,16 @@ def db_path(tmp_path):
 
 
 @pytest.fixture
-def fake_store(db_path):
-	return MemoryStore(embedder= fake_embedder, backend= SqliteBackend(db_path))
+def backend(backend_cls, db_path):
+	''' A ready-to-use backend with its table created '''
+	instance = backend_cls(db_path)
+	instance.create_table()
+	return instance
+
+
+@pytest.fixture
+def fake_store(backend_cls, db_path):
+	return MemoryStore(embedder= fake_embedder, backend= backend_cls(db_path))
 
 
 def make_entry(customer_id='01', ticket_id='t01', text='cats', vector=None):
@@ -54,6 +76,9 @@ def make_entry(customer_id='01', ticket_id='t01', text='cats', vector=None):
 
 
 # ---------- data model & interface ------------ #
+
+def test_backendsAreDiscovered():
+	assert {SqliteBackend, DuckdbBackend} <= set(BACKENDS)
 
 def test_backendInterfaceIsAbstract():
 	with pytest.raises(TypeError):
@@ -76,21 +101,18 @@ def test_entryRejectsBadVector():
 		make_entry(vector=['not', 'a', 'number'])
 
 
-# ---------- sqlite backend ------------ #
+# ---------- backend (runs once per backend) ------------ #
 
-def test_dataSurvivesReconnect(db_path):
-	backend = SqliteBackend(db_path)
-	backend.create_table()
+def test_dataSurvivesReconnect(backend_cls, backend, db_path):
 	backend.upsert(make_entry())
+	backend.connection.close()		# DuckDB allows only one open connection per file
 
-	reopened = SqliteBackend(db_path)
+	reopened = backend_cls(db_path)
 	reopened.create_table()		# must not wipe existing data
 	found = reopened.cosine_similarity_search('01', FAKE_VECTORS['cats'], k=5)
 	assert [entry.text for _, entry in found] == ['cats']
 
-def test_upsertOverwritesSameTicket(db_path):
-	backend = SqliteBackend(db_path)
-	backend.create_table()
+def test_upsertOverwritesSameTicket(backend):
 	backend.upsert(make_entry(ticket_id='t01', text='cats'))
 	backend.upsert(make_entry(ticket_id='t01', text='dogs'))
 
@@ -98,18 +120,14 @@ def test_upsertOverwritesSameTicket(db_path):
 	assert len(found) == 1
 	assert found[0][1].text == 'dogs'
 
-def test_searchOnlyReturnsOwnCustomer(db_path):
-	backend = SqliteBackend(db_path)
-	backend.create_table()
+def test_searchOnlyReturnsOwnCustomer(backend):
 	backend.upsert(make_entry(customer_id='01', text='cats'))
 	backend.upsert(make_entry(customer_id='02', text='kittens'))
 
 	found = backend.cosine_similarity_search('01', FAKE_VECTORS['cats'], k=5)
 	assert [entry.customer_id for _, entry in found] == ['01']
 
-def test_searchIsSortedAndCappedAtK(db_path):
-	backend = SqliteBackend(db_path)
-	backend.create_table()
+def test_searchIsSortedAndCappedAtK(backend):
 	for i, text in enumerate(['dogs', 'cats', 'birds', 'kittens']):
 		backend.upsert(make_entry(ticket_id=f't{i}', text=text))
 
@@ -119,6 +137,18 @@ def test_searchIsSortedAndCappedAtK(db_path):
 	assert [entry.text for _, entry in found] == ['cats', 'kittens']
 	assert scores == sorted(scores, reverse=True)
 	assert all(-1.0 <= s <= 1.0 for s in scores)
+
+def test_entryRoundTrips(backend):
+	''' What comes out must equal what went in, field by field '''
+	original = make_entry(text='pets')
+	backend.upsert(original)
+
+	_, stored = backend.cosine_similarity_search('01', FAKE_VECTORS['pets'], k=1)[0]
+	assert stored.customer_id == original.customer_id
+	assert stored.ticket_id == original.ticket_id
+	assert stored.text == original.text
+	assert stored.vector == pytest.approx(original.vector)
+	assert stored.time_stamp == original.time_stamp
 
 
 # ---------- memory store (fake embedder) ------------ #
@@ -145,14 +175,14 @@ def test_recallUnknownCustomer(fake_store):
 
 # ---------- edge cases & errors ------------ #
 
-def test_wrongEmbedder(db_path):
+def test_wrongEmbedder(backend_cls, db_path):
 	''' Passing the model object instead of a function should fail loudly '''
-	store = MemoryStore(embedder= TextEmbedding(), backend= SqliteBackend(db_path))
+	store = MemoryStore(embedder= TextEmbedding(), backend= backend_cls(db_path))
 	with pytest.raises(TypeError):
 		store.recall('21', 'what is your name?')
 
-def test_noDataBase(db_path, embedder):
-	store = MemoryStore(embedder= embedder, backend= SqliteBackend(db_path))
+def test_noDataBase(backend_cls, db_path, embedder):
+	store = MemoryStore(embedder= embedder, backend= backend_cls(db_path))
 	assert store.recall('21', 'what is your name?') == []
 
 def test_zeroVectorDoesNotCrash(fake_store):
@@ -167,8 +197,8 @@ def test_kZeroReturnsNothing(fake_store):
 # ---------- semantic recall (real model) ------------ #
 
 @pytest.fixture
-def john_store(db_path, embedder):
-	store = MemoryStore(embedder= embedder, backend= SqliteBackend(db_path))
+def john_store(backend_cls, db_path, embedder):
+	store = MemoryStore(embedder= embedder, backend= backend_cls(db_path))
 	store.write('01', 't01', 'my name is John')
 	store.write('01', 't02', 'my age is 8')
 	store.write('01', 't03', 'my favorite movie is the matrix')
