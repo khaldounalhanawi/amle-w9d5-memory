@@ -17,11 +17,11 @@ from .knowledge import (
 	Retrieved,
 	chunk_corpus,
 	chunk_document,
-	cosine_scores,
 	fastembed_embedder,
 	format_passages,
 	load_corpus,
 )
+from .vectors import cosine_scores, from_blob, to_blob
 from .graph import (
 	SEND_RETRY_POLICY,
 	TicketState,
@@ -115,6 +115,8 @@ __all__ = [
 	"classify_query",
 	"classify_query_node",
 	"cosine_scores",
+	"from_blob",
+	"to_blob",
 	"critique_retrieval_node",
 	"decide_approval",
 	"draft_reply_node",

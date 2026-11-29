@@ -7,6 +7,8 @@ from typing import Callable, Optional, Sequence, Union
 
 import numpy as np
 
+from scoutbot.vectors import cosine_scores, from_blob, to_blob
+
 DEFAULT_MODEL = "BAAI/bge-small-en-v1.5"
 DEFAULT_CHUNK_SIZE = 60
 DEFAULT_CHUNK_OVERLAP = 10
@@ -90,24 +92,6 @@ def fastembed_embedder(model_name: str = DEFAULT_MODEL) -> EmbedFn:
 	return embed
 
 
-def _to_blob(vec: np.ndarray) -> bytes:
-	return np.asarray(vec, dtype=np.float32).tobytes()
-
-
-def _from_blob(blob: bytes) -> np.ndarray:
-	return np.frombuffer(blob, dtype=np.float32)
-
-
-def cosine_scores(matrix: np.ndarray, query: np.ndarray) -> np.ndarray:
-	if matrix.size == 0:
-		return np.empty((0,), dtype=np.float32)
-	row_norms = np.linalg.norm(matrix, axis=1)
-	query_norm = np.linalg.norm(query)
-	safe_rows = np.where(row_norms == 0, 1e-9, row_norms)
-	safe_query = query_norm if query_norm else 1e-9
-	return (matrix @ query) / (safe_rows * safe_query)
-
-
 class KnowledgeBase:
 	def __init__(self, embed: EmbedFn, *, db_path: Optional[Union[str, Path]] = None):
 		self._embed = embed
@@ -133,7 +117,7 @@ class KnowledgeBase:
 			raise ValueError("embedder returned a different number of vectors than chunks")
 		self._conn.executemany(
 			"INSERT INTO chunks (source, ordinal, text, vec) VALUES (?, ?, ?, ?)",
-			[(c.source, c.ordinal, c.text, _to_blob(v)) for c, v in zip(chunks, vectors)],
+			[(c.source, c.ordinal, c.text, to_blob(v)) for c, v in zip(chunks, vectors)],
 		)
 		self._conn.commit()
 		return len(chunks)
@@ -142,7 +126,7 @@ class KnowledgeBase:
 		rows = self._conn.execute("SELECT source, ordinal, text, vec FROM chunks").fetchall()
 		if not rows:
 			return []
-		matrix = np.stack([_from_blob(vec) for _, _, _, vec in rows])
+		matrix = np.stack([from_blob(vec) for _, _, _, vec in rows])
 		query_vec = self._embed([query])[0]
 		scores = cosine_scores(matrix, query_vec)
 		top = np.argsort(-scores)[:k]

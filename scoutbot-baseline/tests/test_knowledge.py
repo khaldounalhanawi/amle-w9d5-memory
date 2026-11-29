@@ -9,10 +9,10 @@ from scoutbot.knowledge import (
 	Retrieved,
 	chunk_corpus,
 	chunk_document,
-	cosine_scores,
 	format_passages,
 	load_corpus,
 )
+from scoutbot.vectors import cosine_scores
 
 _AXES = ["refund", "shipping", "warranty", "billing"]
 
